@@ -64,6 +64,8 @@ db = sqlite3.connect("file:" + quote(ask["db"]) + "?mode=ro", uri=True, timeout=
 rows = db.execute("SELECT id, parent_id, title, created_at, updated_at FROM notes WHERE deleted = 0 AND trashed_at IS NULL").fetchall()
 kids = {}
 for r in rows: kids.setdefault(r[1], []).append(r[0])
+ids = {r[0] for r in rows}
+if ask["all"]: ask["roots"] += [r[0] for r in rows if r[1] not in ids and r[0] not in ask["skip"]]
 want, todo = set(), list(ask["roots"])
 while todo:
     one = todo.pop()
@@ -76,7 +78,7 @@ for i, parent, title, created, updated in rows:
 json.dump({"pages": pages}, sys.stdout)
 `;
 function ask(cfg, roots, have) {
-  const script = `ASK = ${JSON.stringify(JSON.stringify({ db: cfg.db, roots, have }))}\n${REMOTE}`;
+  const script = `ASK = ${JSON.stringify(JSON.stringify({ db: cfg.db, roots, have, all: !!cfg.all, skip: cfg.skip || [] }))}\n${REMOTE}`;
   return new Promise((resolve, reject) => {
     const p = execFile(process.env.BRAIN_SSH || 'ssh', ['-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', '--', cfg.host, 'python3 -'], { timeout: 60000, maxBuffer: 128 << 20 }, (err, out, said) => {
       if (err) return reject(Object.assign(new Error(`Could not read the notes on ${cfg.host}: ${said.trim().split('\n').at(-1) || err.message}`), { offline: err.code === 255 || err.killed }));
@@ -106,7 +108,12 @@ export async function setup(host, db) {
 export async function choices() {
   const cfg = await need(), pages = await ask(cfg, [], {}), ids = new Set(pages.map((p) => p.id));
   const inside = (id) => pages.filter((p) => p.parent === id).reduce((n, p) => n + 1 + inside(p.id), 0);
-  return pages.filter((p) => !ids.has(p.parent)).sort((a, b) => a.created - b.created).map((p) => ({ id: p.id, title: p.title.trim() || 'Untitled', inside: inside(p.id), on: !!cfg.roots[p.id] }));
+  return pages.filter((p) => !ids.has(p.parent)).sort((a, b) => a.created - b.created).map((p) => ({ id: p.id, title: p.title.trim() || 'Untitled', inside: inside(p.id), on: !!cfg.roots[p.id] || (!!cfg.all && !cfg.skip?.includes(p.id)) }));
+}
+/** Every page, and every one made there later. Turning a single page off still works. */
+export async function chooseAll(on) {
+  const cfg = await need();
+  await writeSync({ ...cfg, all: on || undefined, skip: undefined });
 }
 export async function choose(name, on, { category, tags } = {}) {
   const cfg = await need(), hits = (await choices()).filter((p) => p.id === name || p.title.toLowerCase() === name.trim().toLowerCase());
@@ -115,6 +122,7 @@ export async function choose(name, on, { category, tags } = {}) {
   // Everything under it is forgotten either way, so turning a page on again also brings back copies you deleted.
   for (const [id, s] of Object.entries(cfg.seen)) if (s.root === page.id) delete cfg.seen[id];
   if (on) cfg.roots[page.id] = { category, tags }; else delete cfg.roots[page.id];
+  if (cfg.all) cfg.skip = [...(cfg.skip || []).filter((id) => id !== page.id), ...(on ? [] : [page.id])];
   await writeSync(cfg);
   return page.title;
 }
@@ -140,12 +148,13 @@ export async function sync(vault, { patient = false } = {}) {
 }
 async function once(vault) {
   const cfg = await need(), roots = Object.keys(cfg.roots), done = { added: [], updated: [], removed: [], kept: [], held: [] };
-  if (!roots.length) throw new Error('No pages are chosen yet. See: brain sync list');
+  if (!roots.length && !cfg.all) throw new Error('No pages are chosen yet. See: brain sync list');
   await fs.mkdir(vault.dir, { recursive: true });
   const mine = new Map((await vault.list()).filter((n) => n.extra.synced).map((n) => [String(n.extra.synced).split(' ')[0], n]));
   const have = Object.fromEntries(Object.entries(cfg.seen).filter(([id]) => cfg.seen[id].at).map(([id, s]) => [id, s.at]));
   const pages = await ask(cfg, roots, have), byId = new Map(pages.map((p) => [p.id, p]));
   if (!pages.length) throw new Error('The notes on the server look empty, so nothing here was changed');
+  if (cfg.all) for (const p of pages) if (p.want && !byId.has(p.parent) && !cfg.roots[p.id]) { cfg.roots[p.id] = {}; roots.push(p.id); }
   const names = new Map(), chain = (p) => (p && !roots.includes(p.id) && byId.has(p.parent) ? [...chain(byId.get(p.parent)), p] : [p]);
   // Parents first, so the pages inside them can link to them.
   for (const p of pages.filter((x) => x.want).sort((a, b) => chain(a).length - chain(b).length || a.created - b.created)) {

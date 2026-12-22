@@ -5,7 +5,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { choices, choose, readSync, setup, sync, toMarkdown } from '../electron/sync.js';
+import { choices, choose, chooseAll, readSync, setup, sync, toMarkdown } from '../electron/sync.js';
 import { createVault } from '../electron/vault.js';
 
 test('formatted pages become Markdown', () => {
@@ -49,6 +49,11 @@ test('pages come over, follow changes, and never lose anything you wrote', async
   await fs.writeFile(`${ssh}.down`, ''); await assert.rejects(sync(v), (e) => e.offline); assert.match((await readSync()).problem, /no route/);
   await fs.writeFile(`${ssh}.down`, ''); await sync(v, { patient: true }); assert.equal((await readSync()).problem, undefined, 'keeps trying until the network is up');
   await Promise.allSettled([sync(v), sync(v)]).then((x) => assert.equal(x.filter((y) => y.status === 'rejected').length, 1, 'one at a time'));
+
+  await chooseAll(true); await choose('jobs', false); page('new', 'Made later', 'fresh'); page('kid', 'Kid', 'small', 'new');
+  assert.deepEqual((await sync(v)).added, ['Made later', 'Made later: Kid'], 'new pages come by themselves, except one turned off');
+  page('new2', 'Later still', 'x'); await chooseAll(false); assert.deepEqual((await sync(v)).added, []); assert.deepEqual((await choices()).filter((p) => p.on).map((p) => p.title), ['The Tale', 'Made later']);
+  sql("DELETE FROM notes WHERE id IN ('new', 'kid', 'new2')"); assert.deepEqual((await sync(v)).removed.sort(), ['Made later', 'Made later: Kid']);
 
   sql('UPDATE notes SET trashed_at = 5'); await assert.rejects(sync(v), /look empty/); assert.ok((await all())['The Tale'], 'an empty server removes nothing');
   sql("UPDATE notes SET trashed_at = NULL WHERE id = 'jobs'"); assert.deepEqual((await sync(v)).removed, ['The Tale']); assert.equal((await all())['The Tale'], undefined);

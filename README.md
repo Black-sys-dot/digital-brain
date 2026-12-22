@@ -50,6 +50,7 @@ Settings can read a folder of Markdown or text files, or a Notion export. You pi
 brain sync setup my-server /path/to/notes.db
 brain sync list
 brain sync on "Page title"
+brain sync all on      # every page, and new ones later
 brain sync auto on     # at login and every 30 minutes
 ```
 

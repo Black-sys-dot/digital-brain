@@ -7,7 +7,7 @@ import { AGENTS, connectAgent, disconnectAgent, listAgents } from './agents.js';
 import { serveMcp } from './mcp.js';
 import { CATEGORIES, createOps, text } from './ops.js';
 import { createBackups } from './backup.js';
-import { automatic, choices, choose, readSync, setup, sync } from './sync.js';
+import { automatic, choices, choose, chooseAll, readSync, setup, sync } from './sync.js';
 import { createVault } from './vault.js';
 
 const HELP = `brain: your Digital Brain from the terminal, for you and for AI agents
@@ -37,6 +37,7 @@ Cloud notes (copies pages from your own server over SSH; never changes the serve
   brain sync                      Bring in new and changed pages now
   brain sync list                 The pages there, and which are copied
   brain sync on|off <page>        Copy a page and everything inside it, or stop
+  brain sync all on|off           Copy every page, and new ones made later
   brain sync auto on|off          Check by itself at login and every half hour
   brain sync setup <host> <path>  Where the notes database is
 
@@ -149,6 +150,7 @@ async function main() {
       }
       if (what === 'setup') { await setup(more[0], more[1]); return console.log('Connected. Choose pages with: brain sync list'); }
       if (what === 'list') { const r = await choices(); return out(r, r.map((p) => `${p.on ? '[on] ' : '[  ] '}${p.title}${p.inside ? ` (${p.inside} inside)` : ''}`).join('\n')); }
+      if (what === 'all' && (page === 'on' || page === 'off')) { await chooseAll(page === 'on'); return console.log(page === 'on' ? 'Every page will be copied, and new ones as you make them. Bring them in now with: brain sync' : 'New pages are no longer added by themselves. Pages already copied stay up to date.'); }
       if ((what === 'on' || what === 'off') && page) { const t = await choose(page, what === 'on', { category: opts.category, tags: (opts.tags || '').split(',').map((s) => s.trim()).filter(Boolean) }); return console.log(what === 'on' ? `"${t}" will be copied. Bring it in now with: brain sync` : `"${t}" is no longer updated. The copies stay in your brain.`); }
       if (what === 'auto' && (page === 'on' || page === 'off')) { await automatic(page === 'on'); return console.log(page === 'on' ? 'Cloud notes are now checked at login and every half hour.' : 'Cloud notes are only checked when you ask.'); }
       throw new Error('Unknown sync command. See: brain help');
