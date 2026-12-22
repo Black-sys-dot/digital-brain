@@ -75,9 +75,12 @@ export function hash(str) {
 
 /** Deterministic: the same notes always land in the same place. */
 export function layout(notes, links, { keepOut = 30, steps = 140 } = {}) {
+  // A category with many notes gets more room, and uses its middle too.
+  const count = {}; for (const n of notes) count[n.category] = (count[n.category] || 0) + 1;
   const pts = notes.map((n) => {
+    const room = Math.min(2, Math.max(1, Math.cbrt(count[n.category] / 14)));
     const hub = CATS[n.category].hub;
-    const u = hash(n.id) * 2 - 1, th = hash(n.id + '~') * Math.PI * 2, r = 9 + hash(n.id + '!') * 7;
+    const u = hash(n.id) * 2 - 1, th = hash(n.id + '~') * Math.PI * 2, r = 9 + hash(n.id + '!') ** (1 / room) * (16 * room - 9);
     const s = Math.sqrt(1 - u * u);
     return { hub, want: r, p: [hub[0] + Math.cos(th) * s * r, hub[1] + u * r * 0.8, hub[2] + Math.sin(th) * s * r] };
   });

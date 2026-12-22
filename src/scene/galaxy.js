@@ -4,6 +4,8 @@ import * as THREE from 'three';
 import { CATS, hash, layout } from '../graph.js';
 
 const SEG = 26, BEADS = 3;
+/** How far to turn light down when this many planets share one place. */
+const soften = (n) => Math.max(0.3, Math.min(1, (22 / n) ** 0.6));
 const damp = (k, dt) => 1 - Math.exp(-k * dt);
 
 const shared = { time: { value: 0 }, px: { value: 1 } };
@@ -126,6 +128,7 @@ export function createGalaxy() {
     const places = layout(notes, conns);
     const degree = new Map();
     for (const { a, b } of conns) { degree.set(a, (degree.get(a) || 0) + 1); degree.set(b, (degree.get(b) || 0) + 1); }
+    const crowd = {}; for (const n of notes) crowd[n.category] = (crowd[n.category] || 0) + 1;
     const alive = new Set(notes.map((n) => n.id));
     for (const id of nodes.keys()) if (!id.startsWith('hub:') && !alive.has(id)) nodes.delete(id);
     notes.forEach((n, i) => {
@@ -133,7 +136,7 @@ export function createGalaxy() {
       const old = nodes.get(n.id);
       const node = old || { id: n.id, pos: to.clone(), scale: 0, clear: 1, shown: 0, glow: first ? 0 : 5, delay: first ? 1.1 + (i / notes.length) * 1.6 : 0, seed: hash(n.id) };
       const deg = degree.get(n.id) || 0;
-      Object.assign(node, { title: n.title, cat: n.category, source: n.source, color: new THREE.Color(CATS[n.category].color), to, degree: deg, tags: n.tags, size: 0.95 + 0.26 * Math.sqrt(deg) });
+      Object.assign(node, { title: n.title, cat: n.category, source: n.source, color: new THREE.Color(CATS[n.category].color), crowd: soften(crowd[n.category]), to, degree: deg, tags: n.tags, size: 0.95 + 0.26 * Math.sqrt(deg) });
       nodes.set(n.id, node);
     });
     links = [
@@ -210,9 +213,9 @@ export function createGalaxy() {
   }
 
   const levelOf = (n) => {
-    if (focus.match) return focus.match.has(n.id) ? 1.35 : n.hub ? 0.3 : 0.1;
+    if (focus.match) return focus.match.has(n.id) ? 1.35 * focus.soft : n.hub ? 0.3 : 0.1;
     if (focus.id) return n.id === focus.id ? 1.25 : focus.near.has(n.id) ? 1.1 : n.hub ? 0.4 : 0.22;
-    return n.hub ? 0.85 : 1;
+    return n.hub ? 0.85 : n.crowd; // many planets in one place would add up to a white blob
   };
 
   function update(dt, px, eye, clearance, onFoot) {
@@ -264,8 +267,9 @@ export function createGalaxy() {
       links.forEach((l, i) => {
         const born = Math.min(1, l.A.scale, l.B.scale);
         let want = (l.kind === 'home' ? 0.42 : 1) * born;
-        if (focus.match) want *= focus.match.has(l.a) && focus.match.has(l.b) ? 1.3 : 0.1;
+        if (focus.match) want *= focus.match.has(l.a) && focus.match.has(l.b) ? 1.3 * focus.soft : 0.1;
         else if (focus.id) want *= l.a === focus.id || l.b === focus.id ? 2.8 : 0.16;
+        else want *= Math.min(l.A.crowd ?? 1, l.B.crowd ?? 1);
         if (Math.abs(want - l.glow) < 0.004) return;
         l.glow += (want - l.glow) * fade; dirty = true;
         for (let k = 0; k < SEG * 2; k++) info.array[(i * SEG * 2 + k) * 4 + 2] = l.glow;
@@ -287,5 +291,5 @@ export function createGalaxy() {
     }
   }
 
-  return { group, nodes, setData, update, setFocus(f) { focus = { id: null, near: new Set(), match: null, hover: null, ...f }; }, get links() { return links; } };
+  return { group, nodes, setData, update, setFocus(f) { focus = { id: null, near: new Set(), match: null, hover: null, ...f }; focus.soft = soften(focus.match?.size || 1); }, get links() { return links; } };
 }

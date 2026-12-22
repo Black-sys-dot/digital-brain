@@ -55,7 +55,10 @@ export function createWorld(canvas, labelLayer, on) {
     const el = document.createElement('div');
     el.className = n.hub ? 'tag hub' : 'tag';
     el.style.setProperty('--c', CATS[n.cat].color);
-    el.textContent = n.title.length > 46 ? `${n.title.slice(0, 44).trimEnd()}…` : n.title;
+    // "Parent: Page" is long and the same on every page inside it, so the map shows only the page's own name.
+const parent = n.title.length > 34 && [...galaxy.nodes.values()].filter((o) => !o.hub && n.title.startsWith(`${o.title}: `)).sort((a, b) => b.title.length - a.title.length)[0];
+    const name = parent ? n.title.slice(parent.title.length + 2) : n.title;
+    el.textContent = name.length > 46 ? `${name.slice(0, 44).trimEnd()}…` : name;
     labelLayer.append(el);
     return { el, text: n.title, cat: n.cat, on: false, w: el.offsetWidth, h: el.offsetHeight };
   }
