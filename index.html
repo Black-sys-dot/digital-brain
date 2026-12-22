@@ -21,16 +21,22 @@
       <button data-view="map" aria-pressed="true">Mind map</button>
       <button data-view="island" aria-pressed="false">Island</button>
       <button data-view="room" aria-pressed="false">Room</button>
+      <button data-view="player" aria-pressed="false" title="Walk around as the person (4)">Player</button>
     </nav>
     <button id="tour" class="quiet" title="Drift from note to note (T)" aria-pressed="false">Tour</button>
     <button id="add" class="main" title="New note (N)">New note</button>
   </header>
 
+  <div id="cross" aria-hidden="true"></div>
+  <p id="prompt" role="status" hidden></p>
+  <section id="computer" aria-label="Computer" hidden></section>
+
   <aside id="panel" aria-label="Note" inert></aside>
 
   <footer id="legend">
     <div id="cats"></div>
-    <span class="hint"><kbd>W A S D</kbd> move <kbd>Q E</kbd> down, up <kbd>Drag</kbd> look</span>
+    <span class="hint walk"><kbd>W A S D</kbd> walk <kbd>Shift</kbd> run <kbd>Space</kbd> jump <kbd>E</kbd> use</span>
+    <span class="hint fly"><kbd>W A S D</kbd> move <kbd>Q E</kbd> down, up <kbd>Drag</kbd> look</span>
     <button id="agents" class="quiet" title="Let your AI agents use this brain">AI agents</button>
     <button id="folder" class="quiet" title="Open the folder your notes are saved in">Notes folder</button>
   </footer>

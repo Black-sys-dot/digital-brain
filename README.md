@@ -8,7 +8,7 @@ A desktop app that shows your notes as a galaxy inside a glowing brain, with a f
 npm start
 ```
 
-Or open `release/Digital Brain-0.2.0.AppImage`, which needs nothing installed. Rebuild it with `npm run dist`.
+Or open `release/Digital Brain-0.3.0.AppImage`, which needs nothing installed. Rebuild it with `npm run dist`.
 
 ## Your notes
 
@@ -55,13 +55,31 @@ The command and the agent tools can add notes and add to them. They have no way 
 | Dashed line | A link the app found because both notes use the same uncommon words |
 | Book in the room | The same note, on its category's shelf (the first 28 of each category) |
 
+## Someone lives there
+
+A person wanders the room and the island: they read, tinker, type and look at the pond. Click them, or press Player (`4`), to see through their eyes.
+
+| Look at this and press `E` | What happens |
+| --- | --- |
+| Computer | Sit down to browse, search, write and edit your notes |
+| A book | Read that note |
+| Armchair | Sit and read a random note |
+| Robot | It reminds you of a note |
+| Workbench | Write down an idea |
+| Floor lamp, headphones | Lights and music on or off |
+| Pond, big mushrooms | Throw a pebble, bounce |
+
 ## Keys
 
-Drag to look, scroll to zoom, `W A S D` to move, `Q E` down and up, `Ctrl K` search, `N` new note, `T` tour, `1 2 3` views, `Esc` back, `F11` full screen.
+Drag to look, scroll to zoom, `W A S D` to move, `Q E` down and up, `Ctrl K` search, `N` new note, `T` tour, `1 2 3 4` views, `Esc` back, `F11` full screen.
+
+As the person: mouse to look, `W A S D` to walk, `Shift` to run, `Space` to jump, `E` or click to use, `Esc` to free the mouse, and again to leave.
 
 ## For developers
 
 - `electron/` window, file storage. `src/graph.js` connections and layout. `src/scene/` the 3D world.
 - `electron/brain.js` the `brain` command, `mcp.js` the same as MCP tools, `ops.js` what both share, `agents.js` connecting agents. Built into `dist-cli/brain.mjs`.
+- `src/scene/person.js` the figure, `me.js` what they do, `walk.js` where feet can go. `src/player.js` prompts, the computer and the things you can use.
 - `npm test` runs the automated tests.
-- `tools/bake.sh` redoes the island's lighting in Blender. Run it after changing `src/scene/island.js`.
+- `tools/bake.sh` redoes the island's lighting in Blender. Run it after changing the fixed shapes in `src/scene/island.js`.
+- `tools/check-private.js` keeps notes, keys and personal paths out of the repository. After cloning, turn it on with `git config core.hooksPath .githooks`.

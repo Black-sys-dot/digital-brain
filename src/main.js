@@ -3,6 +3,7 @@ import '@fontsource-variable/figtree/wght.css';
 import './style.css';
 import { CATS, connect, findNote, search } from './graph.js';
 import { h, renderMarkdown } from './markdown.js';
+import { createPlayer } from './player.js';
 import { createWorld } from './scene/world.js';
 
 const $ = (s) => document.querySelector(s);
@@ -19,7 +20,8 @@ function toast(text, action, run) {
 }
 const attempt = async (what, fn) => { try { return await fn(); } catch (err) { console.error(err); toast(`${what}: ${String(err.message || err).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')}`); } };
 
-let world;
+let world, player;
+const indoors = () => world.view === 'room' || world.view === 'player';
 try {
   world = createWorld($('#stage'), $('#labels'), {
     pick(id) {
@@ -27,9 +29,13 @@ try {
       stopTour();
       if (!id) return !mode && (selected || category) ? clear() : undefined;
       if (id.startsWith('hub:')) return openCategory(id.slice(4));
-      openNote(id, { fly: world.view !== 'room' });
+      if (id === 'me') return show('player');
+      if (id.startsWith('thing:')) return player.use(id.slice(6));
+      openNote(id, { fly: !indoors() });
     },
     move: () => stopTour(),
+    aim: () => player.drawPrompt(),
+    grab: () => player.grab(),
   });
 } catch (err) {
   console.error(err);
@@ -37,13 +43,15 @@ try {
   throw err;
 }
 
+player = createPlayer({ world, stage: $('#stage'), notes: () => notes, linksOf: (id) => linksOf(id), openNote, openLink, newNote, edit, toast, stopTour });
+
 // ---- Data ------------------------------------------------------------------
 function setNotes(next) {
   if (JSON.stringify(next) === JSON.stringify(notes) && loaded) return;
   const before = new Set(notes.map((n) => n.id));
   notes = next; links = connect(notes);
   world.setNotes(notes, links);
-  drawLegend();
+  drawLegend(); player.refresh();
   if (loaded) {
     const fresh = notes.filter((n) => !before.has(n.id) && n.id !== selected);
     if (fresh.length === 1) toast(`New note: ${fresh[0].title}`, 'Go to it', () => openNote(fresh[0].id));
@@ -60,7 +68,7 @@ const refocus = () => (selected ? focusNote(selected) : world.focus(null));
 function focusNote(id) { world.focus(id, new Set(linksOf(id).map((l) => (l.a === id ? l.b : l.a)))); }
 
 // ---- Selecting -------------------------------------------------------------
-function openNote(id, { fly = true, seconds } = {}) {
+function openNote(id, { fly = world.view !== 'player', seconds } = {}) {
   if (!byId(id)) return;
   selected = id; category = null; editing = null; mode = null;
   drawPanel(); setPanel(true); drawLegend(); focusNote(id);
@@ -78,13 +86,14 @@ function setPanel(open) {
   panel.classList.toggle('open', open); panel.inert = !open;
   document.body.classList.toggle('paneled', open);
   world.rig.panelShift = open ? Math.min(210, innerWidth * 0.2) : 0;
+  player.hands();
 }
-const openLink = (url) => attempt('Could not open the link', () => window.brain.open(url));
+function openLink(url) { return attempt('Could not open the link', () => window.brain.open(url)); }
 
 function drawPanel() {
   const n = byId(selected); if (!n) return;
   const near = linksOf(n.id), c = CATS[n.category];
-  const go = (ref) => { const t = findNote(notes, ref); if (t) openNote(t.id, { fly: world.view !== 'room' }); };
+  const go = (ref) => { const t = findNote(notes, ref); if (t) openNote(t.id, { fly: !indoors() }); };
   panel.style.setProperty('--c', c.color);
   panel.replaceChildren(
     h('div', { class: 'top' },
@@ -99,12 +108,12 @@ function drawPanel() {
       n.link && h('button', { class: 'source', onclick: () => openLink(n.link) }, h('span', {}, n.link.replace(/^https?:\/\/(www\.)?/, '')), h('b', {}, 'Open')),
       h('div', { class: 'prose' }, n.body ? renderMarkdown(n.body, { onNote: go, onLink: openLink, exists: (r) => !!findNote(notes, r) }) : h('p', { class: 'dim' }, 'This note is empty.')),
       n.tags.length > 0 && h('div', { class: 'tags' }, n.tags.map((t) => h('button', { onclick: () => { query.value = t; query.focus(); find(); } }, `#${t}`))),
-      world.view === 'room' && h('button', { class: 'wide', onclick: () => openNote(n.id) }, 'Find it in the brain'),
+      indoors() && h('button', { class: 'wide', onclick: () => openNote(n.id, { fly: true }) }, 'Find it in the brain'),
       h('h2', {}, near.length ? `Connected to ${near.length}` : 'No connections yet'),
       !near.length && h('p', { class: 'dim' }, 'Write [[another note’s title]] in this note to link them.'),
       h('ul', { class: 'near' }, near.map((l) => {
         const o = byId(l.a === n.id ? l.b : l.a);
-        return h('li', {}, h('button', { style: { '--c': CATS[o.category].color }, onclick: () => openNote(o.id, { fly: world.view !== 'room' }) },
+        return h('li', {}, h('button', { style: { '--c': CATS[o.category].color }, onclick: () => openNote(o.id, { fly: !indoors() }) },
           h('strong', {}, o.title), h('span', {}, l.kind === 'yours' ? 'Linked in your notes' : `Found: both mention ${l.shared.join(', ')}`)));
       }))));
   panel.querySelector('.scroll').scrollTop = 0;
@@ -131,7 +140,8 @@ function edit(n) {
       if (!saved) return;
       editing = null; selected = saved.id;
       setNotes(await window.brain.list());
-      openNote(saved.id, { fly: world.view !== 'room' });
+      if (player.backToScreen(saved.id)) { clear(); return toast(n ? 'Saved' : 'Added to your brain'); }
+      openNote(saved.id, { fly: !indoors() });
       toast(n ? 'Saved' : 'Added to your brain');
     },
   },
@@ -148,6 +158,7 @@ function cancelEdit() {
   if (editing.dirty() && !editing.warned) { editing.warned = true; toast('You have unsaved changes', 'Discard them', () => { if (editing) { editing.dirty = () => false; cancelEdit(); } }); setTimeout(() => { if (editing) editing.warned = false; }, 14000); return; }
   if (editing.dirty()) return;
   editing = null;
+  if (player.backToScreen(id)) return clear();
   if (id && !gone) { selected = id; drawPanel(); focusNote(id); } else clear();
 }
 function newNote() { if (editing) return; selected = null; world.focus(null); edit(null); }
@@ -170,7 +181,7 @@ function find() {
   else if (!editing) refocus();
 }
 function choose(n) {
-  query.value = ''; results.hidden = true; query.blur(); if (editing) return toast('Finish or cancel the note you are writing first'); stopTour(); openNote(n.id, { fly: true });
+  query.value = ''; results.hidden = true; query.blur(); if (editing) return toast('Finish or cancel the note you are writing first'); stopTour(); openNote(n.id);
 }
 query.addEventListener('input', () => { picked = 0; find(); });
 query.addEventListener('focus', () => { if (query.value) find(); });
@@ -217,19 +228,19 @@ function startTour() {
     if (!options.length) options = notes.map((n) => n.id).filter((id) => !tour.seen.has(id));
     if (!options.length) { tour.seen.clear(); options = notes.map((n) => n.id); }
     const id = options[(Math.random() * options.length) | 0];
-    tour.seen.add(id); openNote(id, { seconds: 3.4 });
+    tour.seen.add(id); openNote(id, { fly: true, seconds: 3.4 });
     tour.timer = setTimeout(step, 9000);
   };
   step();
 }
 
 // ---- Chrome ----------------------------------------------------------------
-function drawViews() { document.querySelectorAll('#views button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === world.view))); }
-function show(view) { if (editing) return; stopTour(); category = null; drawLegend(); if (!selected) refocus(); world.show(view); drawViews(); if (selected) drawPanel(); }
+function drawViews() { document.querySelectorAll('#views button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === world.view))); player.viewChanged(); }
+function show(view) { if (editing) return; stopTour(); category = null; if (view === 'player') { if (world.view === 'player') return player.grab(); clear(); } drawLegend(); if (!selected) refocus(); world.show(view); drawViews(); if (selected) drawPanel(); }
 function drawLegend() {
   $('#cats').replaceChildren(...Object.entries(CATS).map(([k, c]) => h('button', { style: { '--c': c.color }, 'aria-pressed': String(category === k), onclick: () => { if (!editing) openCategory(k); } }, c.name, h('b', {}, String(notes.filter((n) => n.category === k).length)))));
 }
-document.querySelectorAll('#views button').forEach((b) => b.addEventListener('click', () => show(b.dataset.view)));
+document.querySelectorAll('#views button').forEach((b) => b.addEventListener('click', () => { show(b.dataset.view); b.blur(); player.grab(); }));
 $('#add').addEventListener('click', newNote);
 $('#agents').addEventListener('click', () => (mode === 'agents' ? clear() : openAgents()));
 $('#tour').addEventListener('click', () => (tour ? stopTour() : startTour()));
@@ -240,13 +251,20 @@ addEventListener('keydown', (e) => {
   const k = e.key.toLowerCase(), typing = /^(INPUT|TEXTAREA)$/.test(e.target.tagName);
   if ((e.ctrlKey || e.metaKey) && k === 'k') { e.preventDefault(); query.focus(); query.select(); return; }
   if (e.key === 'Escape' && e.target !== query) {
-    if (editing) cancelEdit(); else if (selected || category || mode) { stopTour(); clear(); } else if (world.view !== 'map') show('map');
+    if (player.computing) player.closeComputer(); else if (editing) cancelEdit(); else if (world.view === 'player' && !selected && !mode) show('room'); else if (selected || category || mode) { stopTour(); clear(); } else if (world.view !== 'map') show('map');
     return;
   }
   if ((e.ctrlKey || e.metaKey) && k === 'enter' && editing) return panel.querySelector('form').requestSubmit();
   if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (world.view === 'player') {
+    if (player.computing) return;
+    if (k === 'e') { e.preventDefault(); if (!e.repeat) { if (selected && !editing) { clear(); player.grab(); } else player.act(); } return; }
+    if (k === ' ' && e.target.tagName !== 'BUTTON') { e.preventDefault(); world.hop(); return; }
+    if (k === 'q') return;
+    if (MOVE.has(k) && k !== 'shift') { if (editing) return; if (selected) { clear(); player.grab(); } player.stand(); }
+  }
   if (MOVE.has(k)) { if (k !== 'shift') stopTour(); world.rig.keys.add(k); return; }
-  if (k === '1' || k === '2' || k === '3') show(['map', 'island', 'room'][k - 1]);
+  if (k === '1' || k === '2' || k === '3' || k === '4') { show(['map', 'island', 'room', 'player'][k - 1]); if (k === '4') player.grab(); }
   if (k === 'n') { e.preventDefault(); newNote(); }
   if (k === 't') tour ? stopTour() : startTour();
   if (k === '/') { e.preventDefault(); query.focus(); }

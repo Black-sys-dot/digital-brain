@@ -25,7 +25,7 @@ export function createWorld(canvas, labelLayer, on) {
   scene.background = paintNebula(renderer);
   const camera = new THREE.PerspectiveCamera(45, 1, 0.08, 2600);
   const rig = createRig(camera, canvas, { calm });
-  const brain = createBrain(), stars = createStars(), galaxy = createGalaxy(), island = createIsland();
+  const brain = createBrain(), stars = createStars(), galaxy = createGalaxy(), island = createIsland({ calm }), me = island.me;
   scene.add(brain, stars, galaxy.group, island.root);
 
   const target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 2 });
@@ -61,10 +61,13 @@ export function createWorld(canvas, labelLayer, on) {
     for (const [id, l] of labels) { const n = galaxy.nodes.get(id); if (!n || n.title !== l.text || n.cat !== l.cat) { l.el.remove(); labels.delete(id); } }
     for (const n of galaxy.nodes.values()) if (!labels.has(n.id)) labels.set(n.id, makeLabel(n));
   }
+  const REACH = 2.5; // metres an arm can stretch
+  const indoors = () => state.view === 'room' || state.view === 'player';
+  let busy = false;
   let state = { focus: null, near: new Set(), match: null, hover: null, view: 'map' }, cullAt = 0;
   const screen = new Map();
   function project() {
-    const inRoom = state.view === 'room';
+    const inRoom = indoors();
     for (const n of galaxy.nodes.values()) {
       v.copy(n.pos);
       if (inRoom && !n.hub) { if (!island.bookPosition(n.id, v)) { screen.delete(n.id); continue; } }
@@ -84,7 +87,7 @@ export function createWorld(canvas, labelLayer, on) {
         l.on = false; if (!s?.ok) continue;
         let p = -s.d * 0.01;
         if (n.id === state.focus) p += 100; else if (n.id === state.hover) p += 90; else if (state.match?.has(n.id)) p += 50; else if (state.near.has(n.id)) p += 40; else if (n.hub) p += 20;
-        else if (state.focus || state.match || state.view === 'room') continue;
+        else if (state.focus || state.match || indoors()) continue;
         else if (state.view === 'island' || s.d > 125) continue;
         if (n.hub && (state.focus || state.match) && s.d < 60) continue;
         order.push([p, n, s, l]);
@@ -104,13 +107,17 @@ export function createWorld(canvas, labelLayer, on) {
   // ---- Picking -------------------------------------------------------------
   const ray = new THREE.Raycaster(), pointer = new THREE.Vector2();
   function pick(x, y) {
-    if (state.view === 'room') {
-      if (!island.books) return null;
-      ray.setFromCamera(pointer.set((x / W) * 2 - 1, 1 - (y / H) * 2), camera);
-      island.books.boundingSphere = null;
-      const hit = ray.intersectObject(island.books)[0];
-      return hit ? island.bookAt(hit.instanceId) : null;
+    ray.setFromCamera(pointer.set((x / W) * 2 - 1, 1 - (y / H) * 2), camera);
+    if (indoors()) {
+      const walking = state.view === 'player', reach = walking ? REACH : Infinity;
+      if (island.books) island.books.boundingSphere = null;
+      const book = island.books && ray.intersectObject(island.books)[0], thing = island.thingAt(ray.ray, reach, !walking), far = book ? book.distance / SCALE : Infinity;
+      const who = !walking && meAt(ray.ray);
+      if (who && who < Math.min(far, thing?.d ?? Infinity)) return 'me';
+      if (book && far < reach && far <= (thing?.d ?? Infinity)) return island.bookAt(book.instanceId);
+      return thing ? `thing:${thing.id}` : null;
     }
+    if (meAt(ray.ray) && camera.position.length() < 90) return 'me';
     let best = null, score = 1;
     for (const n of galaxy.nodes.values()) {
       const s = screen.get(n.id); if (!s?.ok) continue;
@@ -119,16 +126,22 @@ export function createWorld(canvas, labelLayer, on) {
     }
     return best;
   }
-  let mouse = null;
+  const who = new THREE.Box3(), whoAt = new THREE.Vector3();
+  function meAt(r) {
+    if (!me.body.root.visible) return 0;
+    who.min.set(me.p.x - 0.35, me.p.y, me.p.z - 0.35).multiplyScalar(SCALE); who.max.set(me.p.x + 0.35, me.p.y + 1.75, me.p.z + 0.35).multiplyScalar(SCALE);
+    return r.intersectBox(who, whoAt) ? Math.max(0.01, whoAt.distanceTo(r.origin) / SCALE) : 0;
+  }
+  let mouse = null, aimAt = 0;
   canvas.addEventListener('pointermove', (e) => { mouse = [e.offsetX, e.offsetY]; lastMove = performance.now(); });
   canvas.addEventListener('pointerleave', () => { mouse = null; setHover(null); });
-  rig.onTap = (e) => on.pick(pick(e.offsetX, e.offsetY));
+  rig.onTap = (e) => { if (state.view !== 'player') on.pick(pick(e.offsetX, e.offsetY)); else if (!rig.locked) on.grab?.(); else if (state.hover) on.pick(state.hover); };
   rig.onUserMove = () => on.move?.();
   function setHover(id) {
     if (id === state.hover) return;
-    state.hover = id; canvas.style.cursor = id ? 'pointer' : ''; cullAt = 0; push();
+    state.hover = id; canvas.style.cursor = id ? 'pointer' : ''; cullAt = 0; push(); on.aim?.(id);
   }
-  const push = () => { galaxy.setFocus({ id: state.focus, near: state.near, match: state.match, hover: state.hover }); island.setHot(state.view === 'room' ? state.hover : null, state.focus); };
+  const push = () => { galaxy.setFocus({ id: state.focus, near: state.near, match: state.match, hover: galaxy.nodes.has(state.hover) ? state.hover : null }); island.setHot(indoors() ? state.hover : null, state.focus); };
 
   // ---- Frame loop ----------------------------------------------------------
   let last = performance.now(), due = 0, t = 0, lastMove = 0, focused = document.hasFocus(), raf = 0, bakeShadow = 3, wakeUntil = performance.now() + 9000;
@@ -151,11 +164,12 @@ export function createWorld(canvas, labelLayer, on) {
     form.value += (1 - form.value) * (1 - Math.exp(-dt * 1.5));
     const wantLevel = (state.view === 'map' ? THREE.MathUtils.clamp((dist - 60) / 150, 0.22, 1) : 0.16) * (state.focus || state.match ? 0.55 : 1);
     brain.material.uniforms.level.value += (wantLevel - brain.material.uniforms.level.value) * (1 - Math.exp(-dt * 3));
-    galaxy.update(dt, px, camera.position, state.view === 'island' ? 40 : state.view === 'room' ? 24 : 0); island.update(dt, t, px, camera);
+    galaxy.update(dt, px, camera.position, state.view === 'island' ? 40 : indoors() ? 24 : 0); island.update(dt, t, px, camera);
     if (bakeShadow > 0) { bakeShadow--; renderer.shadowMap.needsUpdate = true; }
     composer.render(dt);
     project();
-    if (mouse && !rig.busy && now - lastMove < 400) setHover(pick(...mouse));
+    if (state.view === 'player') { if (now > aimAt) { aimAt = now + 70; setHover(busy || rig.busy || me.seated ? null : pick(W / 2, H / 2)); } }
+    else if (mouse && !rig.busy && now - lastMove < 400) setHover(pick(...mouse));
     drawLabels(now);
 
     stats.frames++;
@@ -176,21 +190,40 @@ export function createWorld(canvas, labelLayer, on) {
     map: () => ({ t: vec(0, 6, 0), r: 196, th: rig.now.th, ph: 1.4 }),
     island: () => ({ t: vec(0, 0.5, 0), r: 52, th: 0.72, ph: 1.1, fov: 42 }),
     room: () => ({ t: vec(3.1, 1.62, 2.7).multiplyScalar(SCALE), r: 0.12, th: 0.93, ph: 1.6, fov: 66, room: island.room }),
+    player: () => { me.takeOver(); return { t: me.eye.clone(), r: 0.12, th: me.yaw + Math.PI, ph: 1.6, fov: 68, player: me }; },
   };
+  function enter(view) {
+    state.view = labelLayer.dataset.view = view; busy = false;
+    if (view !== 'player') me.letGo();
+    me.stayHome = view === 'room'; island.marks = view === 'player';
+  }
   return {
     rig, stats, renderer, scene,
     setAwake(v) { if (v !== awake) { awake = v; pace(); } },
     get view() { return state.view; },
     setNotes(notes, links) { galaxy.setData(notes, links); island.setNotes(notes); syncLabels(); bakeShadow = 2; cullAt = 0; wakeUntil = performance.now() + 3000; },
-    show(view, seconds = 2.4) { state.view = view; rig.autoSpin = view !== 'room'; rig.flyTo(views[view](), seconds); labelLayer.dataset.view = view; setHover(null); push(); cullAt = 0; },
+    show(view, seconds = 2.4) { enter(view); rig.autoSpin = !indoors(); rig.flyTo(views[view](), seconds); setHover(null); push(); cullAt = 0; },
     flyToNode(id, seconds) {
       const n = galaxy.nodes.get(id); if (!n) return;
-      if (state.view === 'room') state.view = 'map';
-      labelLayer.dataset.view = state.view = 'map'; rig.autoSpin = true;
+      enter('map'); rig.autoSpin = true;
       rig.flyTo({ t: n.to.clone(), r: n.hub ? 46 : 27, th: Math.atan2(n.to.x, n.to.z) + 0.35, ph: 1.28 }, seconds ?? 2.1);
       push();
     },
     focus(id, near, match) { state.focus = id; state.near = near || new Set(); state.match = match || null; cullAt = 0; push(); rig.touch(); },
+    me, island,
+    /** Hands are full: reading a note or using the computer. */
+    set busy(v) { busy = v; if (v) setHover(null); },
+    get aim() { return state.hover; },
+    get lampsOn() { return island.lampsOn; }, set lampsOn(v) { island.lampsOn = v; rig.touch(); },
+    splash() { island.splash(); rig.touch(); },
+    hop(v) { me.hop(v); rig.touch(); },
+    /** Asks the wandering person to go and do something. */
+    send(pose) { me.visit(pose); rig.touch(); },
+    sit(where) {
+      const s = where === 'computer' ? island.chair : island.armchair; me.sit(s, where === 'computer' ? 'type' : 'read');
+      if (where === 'computer') rig.aim(0, 1.6, 50); else rig.aim(s.yaw + Math.PI, 1.7, 68);
+    },
+    stand() { me.stand(); rig.zoom(68); },
     intro() { brain.material.uniforms.form.value = calm ? 1 : 0; Object.assign(rig.now, { r: 420, th: -1.1, ph: 1.15 }); rig.flyTo({ ...views.map(), th: 0.98 }, 5.2); },
   };
 }
