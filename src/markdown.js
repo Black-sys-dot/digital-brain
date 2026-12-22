@@ -10,7 +10,7 @@ export function h(tag, props = {}, ...kids) {
     else if (k in el && typeof v !== 'string') el[k] = v;
     else el.setAttribute(k === 'className' ? 'class' : k, v === true ? '' : v);
   }
-  el.append(...kids.flat().filter((x) => x != null && x !== false));
+  el.append(...kids.flat(Infinity).filter((x) => x != null && x !== false));
   return el;
 }
 

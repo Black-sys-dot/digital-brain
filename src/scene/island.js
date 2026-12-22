@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CATS, hash } from '../graph.js';
+import { createGarden } from './garden.js';
 import { createMe } from './me.js';
 import { rng } from './sky.js';
 import { createWalk } from './walk.js';
@@ -221,6 +222,7 @@ export function createIsland({ calm } = {}) {
   pane(W + 0.6, H, -1.8, H / 2, D); pane(D * 2, H, W, H / 2, 0, Math.PI / 2); pane(W * 2, D * 2, 0, H, 0, 0, Math.PI / 2); pane(0.66, 0.6, 3.55, 1.35, 2.24);
 
   // Pond, stream and waterfalls
+  const sun = { value: 0 }, gold = { value: 0 }; // set by the clock, see day.js
   const time = { value: 0 }, splash = { value: -99 };
   const water = new THREE.ShaderMaterial({ uniforms: { time, splash }, vertexShader: 'varying vec2 p; void main(){ p=position.xy; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
     fragmentShader: `uniform float time,splash; varying vec2 p; void main(){ float r=length(p); float age=time-splash; float ring=exp(-abs(r-age*.55)*9.)*exp(-age*.9)*step(0.,age); float w=ring*3.*sin((r-age*.55)*40.)+sin(r*13.-time*1.8)*.5+sin(p.x*7.+time)*.3+sin(p.y*9.-time*1.3)*.3; vec3 c=mix(vec3(.02,.17,.36),vec3(.08,.45,.7),smoothstep(-.4,1.1,w)); c+=vec3(.6,.9,1.)*smoothstep(.85,1.05,w)*.5; gl_FragColor=vec4(c,1.); }` });
@@ -239,9 +241,9 @@ export function createIsland({ calm } = {}) {
   const ff = 70, fg = new THREE.BufferGeometry();
   fg.setAttribute('position', new THREE.Float32BufferAttribute(Array.from({ length: ff }, () => { const a = rand() * 6.283, r = 3 + rand() * 6; return [Math.cos(a) * r, 0.3 + rand() * 3.4, Math.sin(a) * r]; }).flat(), 3));
   const px = { value: 1 };
-  group.add(new THREE.Points(fg, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { time, px },
+  group.add(new THREE.Points(fg, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { time, px, sun },
     vertexShader: 'uniform float time,px; varying float a; void main(){ vec3 p=position; float s=p.x*13.+p.z*7.; p+=vec3(sin(time*.4+s),sin(time*.6+s*2.)*.5,cos(time*.35+s))*.5; a=pow(.5+.5*sin(time*1.4+s*3.),3.); vec4 m=modelViewMatrix*vec4(p,1.); gl_Position=projectionMatrix*m; gl_PointSize=clamp(px*130./-m.z,1.,9.*px); }',
-    fragmentShader: 'varying float a; void main(){ float r=length(gl_PointCoord-.5); gl_FragColor=vec4(vec3(1.9,1.5,.55)*a*smoothstep(.5,.05,r),1.); }' })));
+    fragmentShader: 'uniform float sun; varying float a; void main(){ float r=length(gl_PointCoord-.5); gl_FragColor=vec4(vec3(1.9,1.5,.55)*a*(1.-sun*.95)*smoothstep(.5,.05,r),1.); }' })));
 
   // A little helper robot who hovers by the desk
   const bot = new THREE.Group(); { const g = []; const m2 = []; const B = (b, c, x, y, z, w, h, d, k = 1) => put(b, boxG, c, [x, y, z], [0, 0, 0], [w, h, d], k);
@@ -255,16 +257,19 @@ export function createIsland({ calm } = {}) {
   const warm = (x, y, z, k, reach, c = '#ffb566') => { const l = new THREE.PointLight(c, k, reach * SCALE, 1.7); l.position.set(x, y, z); group.add(l); lamps.push([l, k]); };
   warm(-1.4, 2.2, 0.4, 19, 7); warm(1.4, 2.2, 0.6, 22, 8); warm(-0.75, 2.2, -2.2, 9, 4.5, '#ffd2a0'); warm(-1.0, 1.7, 2.4, 6, 4);
   const back = new THREE.DirectionalLight('#b48cff', 0.9); back.position.set(-14, 6, -16);
-  const root = new THREE.Group(); root.add(group, moon, moon.target, new THREE.HemisphereLight('#8ea2e6', '#5a3f66', 1.15), back);
+  const sky = new THREE.HemisphereLight('#8ea2e6', '#5a3f66', 1.15);
+  const root = new THREE.Group(); root.add(group, moon, moon.target, sky, back);
 
   // The light in the pictures is fixed, so switching the lamps off darkens everything inside the house
   // and leaves the screens and shelf strips glowing.
   function dimmable(mat, kind) {
-    const code = kind === 'glow' ? 'outgoingLight*=mix(1.,mix(.05,1.,lamp),room*step(outgoingLight.b*1.2,outgoingLight.r)*step(-3.7,vHome.x));' : 'outgoingLight*=mix(vec3(1.),mix(vec3(.13,.17,.32),vec3(1.),lamp),room);';
+    const code = kind === 'glow' ? 'outgoingLight*=mix(1.,mix(.05,1.,lamp),room*step(outgoingLight.b*1.2,outgoingLight.r)*step(-3.7,vHome.x));' : 
+      // The baked moonlight already has the right shadows, so by day it is simply turned into sunlight.
+      'outgoingLight*=mix(mix(vec3(1.),mix(vec3(1.85,1.66,1.38),vec3(2.1,1.15,.72),gold),max(sun,gold*.5)),max(mix(vec3(.13,.17,.32),vec3(1.),lamp),sun*mix(vec3(.72,.82,.96),vec3(.9,.6,.45),gold)),room);';
     mat.onBeforeCompile = (s) => {
-      s.uniforms.lamp = lamp;
+      Object.assign(s.uniforms, { lamp, sun, gold });
       s.vertexShader = `varying vec3 vHome;\n${s.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>\nvHome=(modelMatrix*vec4(transformed,1.)).xyz/${SCALE.toFixed(2)};`)}`;
-      s.fragmentShader = `uniform float lamp; varying vec3 vHome;\n${s.fragmentShader.replace('#include <opaque_fragment>', `float room=step(abs(vHome.x),4.22)*step(abs(vHome.z),3.42)*step(0.,vHome.y)*step(vHome.y,3.4); ${code}\n#include <opaque_fragment>`)}`;
+      s.fragmentShader = `uniform float lamp,sun,gold; varying vec3 vHome;\n${s.fragmentShader.replace('#include <opaque_fragment>', `float room=step(abs(vHome.x),4.22)*step(abs(vHome.z),3.42)*step(0.,vHome.y)*step(vHome.y,3.4); ${code}\n#include <opaque_fragment>`)}`;
     };
     mat.customProgramCacheKey = () => `dim-${kind}`;
     return mat;
@@ -301,6 +306,8 @@ export function createIsland({ calm } = {}) {
   ];
   const me = createMe({ walk, spots: haunts, door: { x: 1.7, z: D + 0.5 }, indoors: (q) => Math.abs(q.x) < W && Math.abs(q.z) < D, material: solid.material, scale: SCALE, calm });
   group.add(me.body.root);
+  const garden = createGarden({ free: (x, z) => free(x, z) && Math.hypot(x, z) < edge(Math.atan2(z, x)) - 0.55, edge, ground, clear: (x, z, r) => solids.every((s) => (s.r ? Math.hypot(x - s.x, z - s.z) > s.r + r : Math.abs(x - s.x) > s.w + r || Math.abs(z - s.z) > s.d + r)) });
+  group.add(garden.group);
   const area = (id, a, b, outside = false) => ({ id, box: new THREE.Box3(new THREE.Vector3(...a), new THREE.Vector3(...b)), outside });
   const things = [
     area('computer', [-2.25, 0.9, -3.2], [0.65, 1.88, -2.2]), area('armchair', [-2.95, 0.1, 1.15], [-1.7, 1.15, 2.45]), area('lamp', [-1.4, 0.1, 2.15], [-0.7, 2.05, 2.85]), area('music', [0.35, 2.2, -3.4], [0.95, 2.8, -3.1]),
@@ -325,6 +332,7 @@ export function createIsland({ calm } = {}) {
   let books = null; const slots = [], m = new THREE.Matrix4(), q = new THREE.Quaternion(), P = new THREE.Vector3(), S = new THREE.Vector3(), eu = new THREE.Euler();
   let hot = null, chosen = null;
   function setNotes(notes) {
+    garden.grow(notes);
     if (books) { group.remove(books); books.dispose(); }
     slots.length = 0;
     cats.forEach((cat, c) => notes.filter((n) => n.category === cat).slice(0, 28).forEach((n, i) => {
@@ -340,8 +348,16 @@ export function createIsland({ calm } = {}) {
   }
   function place(b, i) { books.setMatrixAt(i, m.compose(P.set(b.x + b.out * 0.2, b.y, b.z), q.setFromEuler(eu.set(b.tilt, 0, 0)), S.set(0.3, b.h, b.w))); }
 
+  const night = [new THREE.Color('#c6d4ff'), new THREE.Color('#8ea2e6')], noon = [new THREE.Color('#fff0d6'), new THREE.Color('#cfe4ff')], low = new THREE.Color('#ff9a52');
+  let evening = null;
+  /** The lamps go on at dusk and off in the morning; in between they stay as you leave them. */
+  function setSun(s, g) {
+    sun.value = s; gold.value = g;
+    moon.color.lerpColors(night[0], noon[0], s).lerp(low, g * 0.6); moon.intensity = 2.1 + 0.5 * s; sky.color.lerpColors(night[1], noon[1], s); sky.intensity = 1.15 + 0.3 * s;
+  }
+  function setEvening(v) { if (v !== evening) { evening = v; lampsOn = v; } }
   return {
-    root, setNotes, useBakedLight, me, walk, spots: haunts, thingAt, chair, armchair,
+    root, garden, setSun, setEvening, setNotes, useBakedLight, me, walk, spots: haunts, thingAt, chair, armchair,
     get lampsOn() { return lampsOn; }, set lampsOn(v) { lampsOn = v; },
     set marks(v) { marks.visible = v; },
     splash() { splash.value = time.value; },
@@ -350,7 +366,7 @@ export function createIsland({ calm } = {}) {
     bookPosition(id, out) { const b = slots.find((s) => s.id === id); return b && out.set(b.x + 0.2, b.y + b.h / 2 + 0.06, b.z).multiplyScalar(SCALE); },
     setHot(id, sel) { hot = id; chosen = sel; },
     update(dt, t, pixel, camera) {
-      time.value = t; px.value = pixel; me.update(dt, t, camera);
+      time.value = t; px.value = pixel; me.update(dt, t, camera); garden.update(dt);
       if (Math.abs(lamp.value - (lampsOn ? 1 : 0)) > 0.002) { lamp.value += ((lampsOn ? 1 : 0) - lamp.value) * (1 - Math.exp(-dt * 7)); for (const [l, k] of lamps) l.intensity = k * (0.05 + 0.95 * lamp.value); }
       bot.position.y = 1.05 + Math.sin(t * 1.4) * 0.07; bot.rotation.y = 0.75 + Math.sin(t * 0.5) * 0.35;
       let moved = false;

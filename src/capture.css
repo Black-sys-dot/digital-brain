@@ -1,0 +1,22 @@
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; color: #e6eaff; font: 400 15px/1.5 'Figtree Variable', sans-serif; color-scheme: dark; }
+body { padding: 14px; }
+form { height: 100%; display: flex; flex-direction: column; padding: 14px 14px 12px; border-radius: 18px; background: #0b0f20; box-shadow: inset 0 0 0 1px rgb(242 169 59 / .5), 0 6px 14px #0009; animation: pop .16s cubic-bezier(.2, .8, .2, 1); -webkit-app-region: drag; }
+@keyframes pop { from { opacity: 0; transform: translateY(-6px) scale(.98); } }
+form.saved { transition: .36s cubic-bezier(.5, 0, .8, .4); transform: translateY(-20px) scale(.5); opacity: 0; }
+textarea, label, button { -webkit-app-region: no-drag; font: inherit; color: inherit; }
+textarea { flex: 1; min-height: 0; padding: 2px 6px; border: 0; outline: 0; background: none; resize: none; font-size: 19px; line-height: 1.45; scrollbar-width: thin; }
+::placeholder { color: #8791b8; opacity: 1; }
+#hint { margin: 0; padding: 2px 6px 8px; min-height: 32px; font-size: 14px; color: #a3acd0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#hint.risk { color: #ffc46b; }
+footer { display: flex; align-items: center; gap: 12px; }
+#where { display: flex; padding: 3px; border-radius: 10px; background: rgb(150 170 255 / .1); }
+#where label { padding: 3px 12px; border-radius: 7px; font: 500 14px/1.6 'Oxanium Variable', sans-serif; color: #a3acd0; cursor: pointer; white-space: nowrap; }
+#where label:has(:checked) { background: #f2a93b; color: #17343b; }
+#where input { position: absolute; opacity: 0; pointer-events: none; }
+.keys { flex: 1; font-size: 13px; color: #a3acd0; white-space: nowrap; }
+kbd { font: 500 11.5px 'Oxanium Variable', sans-serif; padding: 2px 6px; margin-left: 4px; border-radius: 5px; background: rgb(150 170 255 / .13); }
+button { height: 34px; padding: 0 16px; border: 0; border-radius: 10px; font: 600 14px 'Oxanium Variable', sans-serif; color: #0a0d1c; background: #e6eaff; cursor: pointer; }
+button:hover { background: #fff; }
+button:focus-visible { outline: 2px solid #f2a93b; outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

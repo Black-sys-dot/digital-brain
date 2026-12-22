@@ -11,7 +11,7 @@ const staged = process.argv.includes('--staged');
 const problems = new Set();
 
 // 1. Only files on this list may be public. Anything new has to be added here on purpose.
-const ALLOWED = [/^(\.gitignore|README\.md|index\.html|package(-lock)?\.json|vite\.config\.js|rolldown\.cli\.js)$/, /^\.githooks\/(pre-commit|pre-push)$/,
+const ALLOWED = [/^(\.gitignore|README\.md|(index|capture)\.html|package(-lock)?\.json|vite\.config\.js|rolldown\.cli\.js)$/, /^\.githooks\/(pre-commit|pre-push)$/,
   /^electron\/[\w-]+\.(js|cjs|svg|png)$/, /^src\/(scene\/)?[\w-]+\.(js|css)$/, /^test\/[\w-]+\.test\.js$/, /^tools\/[\w-]+\.(js|py|sh|json)$/, /^public\/light\/[\w-]+\.(webp|bin)$/];
 // 2. Sample notes must be exactly the ones that were written for the app.
 const SAMPLES = JSON.parse(fs.readFileSync(new URL('./sample-notes.json', import.meta.url), 'utf8'));

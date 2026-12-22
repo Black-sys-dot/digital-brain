@@ -4,12 +4,16 @@ import './style.css';
 import { CATS, connect, findNote, search } from './graph.js';
 import { h, renderMarkdown } from './markdown.js';
 import { createPlayer } from './player.js';
+import { looks } from './prefs.js';
+import { isPrivate, needsReview } from './private.js';
+import { createSettings } from './settings.js';
 import { createWorld } from './scene/world.js';
 
 const $ = (s) => document.querySelector(s);
 const panel = $('#panel'), query = $('#query'), results = $('#results');
 let notes = [], links = [], selected = null, editing = null, tour = null, category = null, loaded = false, picked = 0;
-let mode = null; // 'agents' while the side panel shows that instead of a note
+let quiet = false; // no toast for something you just did yourself
+let mode = null; // 'agents' or 'settings' while the side panel shows that instead of a note
 
 let toastTimer;
 function toast(text, action, run) {
@@ -43,7 +47,9 @@ try {
   throw err;
 }
 
-player = createPlayer({ world, stage: $('#stage'), notes: () => notes, linksOf: (id) => linksOf(id), openNote, openLink, newNote, edit, toast, stopTour });
+player = createPlayer({ world, stage: $('#stage'), notes: () => notes, addToday, linksOf: (id) => linksOf(id), openNote, openLink, newNote, edit, toast, stopTour });
+
+world.setLooks(looks());
 
 // ---- Data ------------------------------------------------------------------
 function setNotes(next) {
@@ -52,7 +58,7 @@ function setNotes(next) {
   notes = next; links = connect(notes);
   world.setNotes(notes, links);
   drawLegend(); player.refresh();
-  if (loaded) {
+  if (loaded && !quiet) {
     const fresh = notes.filter((n) => !before.has(n.id) && n.id !== selected);
     if (fresh.length === 1) toast(`New note: ${fresh[0].title}`, 'Go to it', () => openNote(fresh[0].id));
     else if (fresh.length) toast(`${fresh.length} new notes arrived`);
@@ -99,12 +105,14 @@ function drawPanel() {
     h('div', { class: 'top' },
       h('button', { class: 'chip', onclick: () => openCategory(n.category) }, c.name),
       h('span', { class: 'spacer' }),
+      h('button', { class: 'quiet', 'aria-pressed': String(isPrivate(n)), title: isPrivate(n) ? 'Hidden from AI agents. Press to let them read it' : 'Hide this note from AI agents', onclick: () => setPrivate(n, !isPrivate(n)) }, 'Private'),
       h('button', { class: 'quiet', title: 'Edit (Enter)', onclick: () => edit(n) }, 'Edit'),
       h('button', { class: 'quiet', onclick: () => removeNote(n) }, 'Delete'),
       h('button', { class: 'quiet close', 'aria-label': 'Close', title: 'Close (Esc)', onclick: clear }, '✕')),
     h('div', { class: 'scroll' },
       h('h1', {}, n.title),
       h('p', { class: 'meta' }, [n.source, n.created && new Date(`${n.created}T12:00`).toString() !== 'Invalid Date' ? new Date(`${n.created}T12:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' }) : n.created].filter(Boolean).join(', ')),
+      needsReview(n) && h('div', { class: 'notice' }, h('p', {}, `This may contain ${needsReview(n)}, so AI agents can’t see it.`), h('button', { onclick: () => setPrivate(n, true) }, 'Keep private'), h('button', { onclick: () => setPrivate(n, false) }, 'Agents may read it')),
       n.link && h('button', { class: 'source', onclick: () => openLink(n.link) }, h('span', {}, n.link.replace(/^https?:\/\/(www\.)?/, '')), h('b', {}, 'Open')),
       h('div', { class: 'prose' }, n.body ? renderMarkdown(n.body, { onNote: go, onLink: openLink, exists: (r) => !!findNote(notes, r) }) : h('p', { class: 'dim' }, 'This note is empty.')),
       n.tags.length > 0 && h('div', { class: 'tags' }, n.tags.map((t) => h('button', { onclick: () => { query.value = t; query.focus(); find(); } }, `#${t}`))),
@@ -161,6 +169,15 @@ function cancelEdit() {
   if (player.backToScreen(id)) return clear();
   if (id && !gone) { selected = id; drawPanel(); focusNote(id); } else clear();
 }
+async function setPrivate(n, on) {
+  const ok = await attempt('Could not change the note', async () => { await window.brain.setPrivate(n.id, on); return true; });
+  if (ok) { setNotes(await window.brain.list()); toast(on ? 'Private: AI agents can’t see this note' : 'AI agents may read this note'); }
+}
+async function addToday(text) {
+  const id = await attempt('Could not save that', () => window.brain.today(text));
+  if (id) { quiet = true; setNotes(await window.brain.list()); quiet = false; }
+  return !!id;
+}
 function newNote() { if (editing) return; selected = null; world.focus(null); edit(null); }
 function removeNote(n) {
   toast(`Move “${n.title}” to the trash?`, 'Move to trash', async () => {
@@ -200,6 +217,13 @@ async function openAgents() {
   if (!state) { mode = null; return; }
   if (mode === 'agents') { drawAgents(state); setPanel(true); }
 }
+const settings = createSettings({ panel, world, notes: () => notes, open: () => mode === 'settings', close: clear, attempt, toast, openNote: (id) => openNote(id, { fly: !indoors() }), reload: async () => setNotes(await window.brain.list()) });
+async function openSettings() {
+  if (editing) return toast('Finish or cancel the note you are writing first');
+  clear(); mode = 'settings';
+  await attempt('Could not open the settings', () => settings.draw());
+  if (mode === 'settings') setPanel(true);
+}
 function drawAgents({ command, agents }) {
   const act = (button, what, fn) => attempt(what, async () => { button.disabled = true; try { const next = await fn(); if (mode === 'agents') drawAgents(next); return true; } finally { button.disabled = false; } });
   const row = (name, state, label, what, fn) => h('li', {}, h('div', {}, h('strong', {}, name), h('span', {}, state)), label && h('button', { class: label === 'Disconnect' ? 'quiet' : 'main', 'aria-label': `${label} ${name}`, onclick: async (e) => { const ok = await act(e.currentTarget, what, fn); if (ok && label === 'Connect') toast(`${name} is connected. Restart it if it is open`); } }, label));
@@ -214,7 +238,7 @@ function drawAgents({ command, agents }) {
       command && h('pre', { class: 'sample' }, 'brain search sleep\nbrain add "Title" "Text"\nbrain show memory\nbrain help'),
       h('h2', {}, 'Connect an agent'),
       here.length ? h('ul', { class: 'agents' }, here.map((a) => row(a.name, a.connected ? 'Connected' : 'Not connected', a.connected ? 'Disconnect' : 'Connect', a.connected ? 'Could not disconnect' : 'Could not connect', () => window.brain.setAgent(a.id, !a.connected)))) : h('p', { class: 'dim' }, 'No supported agents were found on this computer.'),
-      h('p', { class: 'dim small' }, 'A connected agent can read every note here, and what it reads goes to the company that runs it. The brain tools can add notes and add to them, but not delete or overwrite them.')));
+      h('p', { class: 'dim small' }, 'A connected agent can read every note here that is not private, and what it reads goes to the company that runs it. The brain tools can add notes and add to them, but not delete or overwrite them.')));
 }
 
 // ---- Tour ------------------------------------------------------------------
@@ -243,6 +267,7 @@ function drawLegend() {
 document.querySelectorAll('#views button').forEach((b) => b.addEventListener('click', () => { show(b.dataset.view); b.blur(); player.grab(); }));
 $('#add').addEventListener('click', newNote);
 $('#agents').addEventListener('click', () => (mode === 'agents' ? clear() : openAgents()));
+$('#settings').addEventListener('click', () => (mode === 'settings' ? clear() : openSettings()));
 $('#tour').addEventListener('click', () => (tour ? stopTour() : startTour()));
 $('#folder').addEventListener('click', () => attempt('Could not open the folder', () => window.brain.reveal()));
 

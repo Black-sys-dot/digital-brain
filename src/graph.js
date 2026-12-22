@@ -38,7 +38,8 @@ export function connect(notes, { perNote = 3, threshold = 0.1 } = {}) {
   const vecs = notes.map((n) => {
     const v = new Map();
     const add = (s, w) => tokens(s).forEach((t) => v.set(t, (v.get(t) || 0) + w));
-    add(n.title, 2.5); n.tags.forEach((t) => add(t, 3)); add(n.body.replace(/https?:\S+/g, ' '), 1);
+    if (!/^daily-\d/.test(n.id)) add(n.title, 2.5); // daily pages would all link to each other by name
+    n.tags.forEach((t) => add(t, 3)); add(n.body.replace(/https?:\S+/g, ' '), 1);
     for (const t of v.keys()) df.set(t, (df.get(t) || 0) + 1);
     return v;
   });

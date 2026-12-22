@@ -4,17 +4,21 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
 const SKIN = '#c98d63', HAIR = '#241a1a', HOODIE = '#e8a33a', TRIM = '#fff1d6', JEANS = '#33507f', SHOE = '#f4f5fa', INK = '#171a26';
+// Which of the person's own choices a colour follows, and how light it is beside it.
+const FOLLOWS = { [SKIN]: ['skin', 1], '#b97c55': ['skin', 0.82], [HAIR]: ['hair', 1], [HOODIE]: ['hoodie', 1], '#c98527': ['hoodie', 0.72], '#d8922d': ['hoodie', 0.85] };
 const damp = (a, b, k) => a + (b - a) * k;
 
 export function createPerson(material) {
-  const tmp = new THREE.Object3D(), col = new THREE.Color();
+  const tmp = new THREE.Object3D(), col = new THREE.Color(), dyed = [];
   const part = (list) => {
+    let from = 0; const spans = [];
     const m = new THREE.Mesh(mergeGeometries(list.map(([geo, c, p, r = [0, 0, 0], s = [1, 1, 1]]) => {
       const g = geo.index ? geo.toNonIndexed() : geo.clone(); g.deleteAttribute('uv');
       tmp.position.set(...p); tmp.rotation.set(...r); tmp.scale.set(...s); tmp.updateMatrix(); g.applyMatrix4(tmp.matrix);
-      const n = g.attributes.position.count, a = new Float32Array(n * 3); col.set(c); for (let i = 0; i < n; i++) col.toArray(a, i * 3);
+      const n = g.attributes.position.count, a = new Float32Array(n * 3); if (FOLLOWS[c]) spans.push([...FOLLOWS[c], from, n]); from += n; col.set(c); for (let i = 0; i < n; i++) col.toArray(a, i * 3);
       g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g;
     })), material);
+    if (spans.length) dyed.push([m.geometry.attributes.color, spans]);
     return m;
   };
   const rb = (w, h, d, r = 0.05) => new RoundedBoxGeometry(w, h, d, 3, r);
@@ -66,8 +70,11 @@ export function createPerson(material) {
     type: (t) => [-0.62, -1.0 + Math.sin(t * 13) * 0.05, -0.62, -1.0 + Math.cos(t * 15) * 0.05, -1.5, 1.45, -1.5, 1.45, 0.08, 0.05 + Math.sin(t * 0.8) * 0.04, Math.sin(t * 0.45) * 0.22, 0.6],
     read: (t) => [-0.6, -1.15, -0.6, -1.15, -1.45, 1.35, -1.55, 1.2, -0.1, 0.36, Math.sin(t * 0.5) * 0.07, 0.6],
   };
+  function setLooks(looks) {
+    for (const [attr, spans] of dyed) { for (const [what, k, from, n] of spans) { col.set(looks[what]).multiplyScalar(k); for (let i = from; i < from + n; i++) attr.setXYZ(i, col.r, col.g, col.b); } attr.needsUpdate = true; }
+  }
   return {
-    root, head,
+    root, head, setLooks,
     get shape() { return now; },
     update(dt, t, pose, speed) {
       let p;

@@ -1,8 +1,9 @@
 // What anyone outside the app can do with the brain. The `brain` command and the AI plug-in both use this.
-// There is deliberately no way to delete or overwrite a note from here.
+// There is deliberately no way to delete or overwrite a note from here, and private notes do not exist here.
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { connect, findNote, rank, tokens } from '../src/graph.js';
+import { heldBack, isPrivate } from '../src/private.js';
 import { CATEGORIES } from './vault.js';
 
 export { CATEGORIES };
@@ -17,10 +18,18 @@ function snippet(n, query) {
 }
 
 export function createOps(vault) {
+  const visible = async () => (await vault.list()).filter((n) => !heldBack(n));
+  /** How many notes wait for the person to say whether agents may read them. */
+  const waiting = async () => (await vault.list()).filter((n) => heldBack(n) && !isPrivate(n)).length;
+  async function tags() {
+    const count = new Map();
+    for (const n of await visible()) for (const t of n.tags) count.set(t, (count.get(t) || 0) + 1);
+    return [...count].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  }
   const row = (n, query) => ({ title: n.title, id: n.id, about: about(n), snippet: snippet(n, query || '') });
 
   async function resolve(ref, notes) {
-    notes ??= await vault.list();
+    notes ??= await visible();
     const exact = findNote(notes, String(ref).trim().replace(/^\[\[|\]\]$/g, '').replace(/\.md$/, ''));
     if (exact) return exact;
     const part = notes.filter((n) => n.title.toLowerCase().includes(String(ref).trim().toLowerCase()));
@@ -30,12 +39,12 @@ export function createOps(vault) {
   }
 
   async function search(query, { limit = 8, category, tag } = {}) {
-    const notes = (await vault.list()).filter((n) => (!category || n.category === category) && (!tag || n.tags.some((t) => t.toLowerCase() === tag.toLowerCase().replace(/^#/, ''))));
+    const notes = (await visible()).filter((n) => (!category || n.category === category) && (!tag || n.tags.some((t) => t.toLowerCase() === tag.toLowerCase().replace(/^#/, ''))));
     return rank(notes, query).slice(0, limit).map((r) => row(r.note, query));
   }
 
   async function recent({ limit = 10 } = {}) {
-    const notes = await vault.list();
+    const notes = await visible();
     const timed = await Promise.all(notes.map(async (n) => ({ n, at: await fs.stat(path.join(vault.dir, `${n.id}.md`)).then((s) => s.mtimeMs, () => 0) })));
     return timed.sort((a, b) => b.at - a.at).slice(0, limit).map((x) => row(x.n));
   }
@@ -47,7 +56,7 @@ export function createOps(vault) {
   }
 
   async function read(ref) {
-    const notes = await vault.list();
+    const notes = await visible();
     const n = await resolve(ref, notes);
     return { ...n, about: about(n), file: path.join(vault.dir, `${n.id}.md`), links: linksOf(n, notes) };
   }
@@ -56,7 +65,7 @@ export function createOps(vault) {
     if (category && !CATEGORIES.includes(category)) throw new Error(`Category must be one of: ${CATEGORIES.join(', ')}`);
     await fs.mkdir(vault.dir, { recursive: true });
     const note = await vault.save({ title, body, category, tags, source, link });
-    const notes = await vault.list();
+    const notes = await visible();
     return { ...note, file: path.join(vault.dir, `${note.id}.md`), links: linksOf(notes.find((n) => n.id === note.id) || note, notes) };
   }
 
@@ -80,10 +89,11 @@ export function createOps(vault) {
     throw new Error('Digital Brain is not open, so there is nothing to show it in');
   }
 
-  return { resolve, search, recent, read, add, append, show };
+  return { waiting, tags, resolve, search, recent, read, add, append, show };
 }
 
 export const text = {
+  waiting: (n) => (n ? `\n\n(${n} ${n === 1 ? 'note is' : 'notes are'} held back because ${n === 1 ? 'it' : 'they'} may contain a password or key. The user can review ${n === 1 ? 'it' : 'them'} in Digital Brain under Settings.)` : ''),
   rows: (rows, none = 'Nothing in the brain matches that.') => (rows.length ? rows.map((r, i) => `${i + 1}. ${r.title}\n   ${r.about}${r.snippet ? `\n   ${r.snippet}` : ''}`).join('\n') : none),
   note: (n) => [`# ${n.title}`, n.about, ...(n.link ? [n.link] : []), `File: ${n.file}`, '', n.body || '(empty note)', ...(n.links.length ? ['', 'Connected notes:', ...n.links.map((l) => `- ${l.title} (${l.why})`)] : [])].join('\n'),
   added: (n) => `Added "${n.title}" to ${n.category}.${n.links.length ? ` Connected to: ${n.links.map((l) => l.title).join(', ')}.` : ''}\nFile: ${n.file}`,

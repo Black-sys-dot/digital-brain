@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'">
+  <title>Quick note</title>
+</head>
+<body>
+  <form id="box">
+    <textarea id="thought" rows="3" placeholder="What is on your mind?" aria-label="Your thought" spellcheck="true" autofocus></textarea>
+    <p id="hint" role="status"></p>
+    <footer>
+      <div id="where" role="radiogroup" aria-label="Where it goes">
+        <label><input type="radio" name="to" value="new" checked> New planet</label>
+        <label><input type="radio" name="to" value="today"> Today’s page</label>
+      </div>
+      <span class="keys"><kbd>Tab</kbd> where <kbd>Shift Enter</kbd> new line <kbd>Esc</kbd> close</span>
+      <button type="submit">Save</button>
+    </footer>
+  </form>
+  <script type="module" src="/src/capture.js"></script>
+</body>
+</html>

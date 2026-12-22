@@ -1,7 +1,7 @@
 {
   "name": "digital-brain",
   "productName": "Digital Brain",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "description": "A 3D second brain: your notes as a galaxy you can fly through.",
   "private": true,
   "type": "module",
@@ -20,6 +20,8 @@
       "dist-cli/**",
       "electron/**",
       "src/graph.js",
+      "src/private.js",
+      "src/thought.js",
       "sample-notes/**"
     ],
     "directories": {

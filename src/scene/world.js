@@ -4,6 +4,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { createDay } from './day.js';
 import { createRig } from './rig.js';
 import { createBrain, createStars, paintNebula } from './sky.js';
 import { createGalaxy } from './galaxy.js';
@@ -26,7 +27,8 @@ export function createWorld(canvas, labelLayer, on) {
   const camera = new THREE.PerspectiveCamera(45, 1, 0.08, 2600);
   const rig = createRig(camera, canvas, { calm });
   const brain = createBrain(), stars = createStars(), galaxy = createGalaxy(), island = createIsland({ calm }), me = island.me;
-  scene.add(brain, stars, galaxy.group, island.root);
+  const day = createDay(renderer);
+  scene.add(day.dome, brain, stars, galaxy.group, island.root);
 
   const target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 2 });
   const composer = new EffectComposer(renderer, target);
@@ -160,9 +162,11 @@ export function createWorld(canvas, labelLayer, on) {
     const dist = camera.position.length();
     brain.material.uniforms.time.value = stars.material.uniforms.time.value = t;
     brain.material.uniforms.px.value = px; stars.material.uniforms.px.value = renderer.getPixelRatio();
+    day.update(dt, now, camera, state.view === 'map'); island.setSun(day.u.sun.value, day.u.gold.value); island.setEvening(day.aimSun < 0.5);
+    stars.material.uniforms.dim.value = 1 - day.u.show.value * day.u.sun.value * 0.97;
     const form = brain.material.uniforms.form;
     form.value += (1 - form.value) * (1 - Math.exp(-dt * 1.5));
-    const wantLevel = (state.view === 'map' ? THREE.MathUtils.clamp((dist - 60) / 150, 0.22, 1) : 0.16) * (state.focus || state.match ? 0.55 : 1);
+    const wantLevel = (state.view === 'map' ? THREE.MathUtils.clamp((dist - 60) / 150, 0.22, 1) : 0.16 * (1 - day.u.sun.value * 0.7)) * (state.focus || state.match ? 0.55 : 1);
     brain.material.uniforms.level.value += (wantLevel - brain.material.uniforms.level.value) * (1 - Math.exp(-dt * 3));
     galaxy.update(dt, px, camera.position, state.view === 'island' ? 40 : 0, indoors()); island.update(dt, t, px, camera);
     if (bakeShadow > 0) { bakeShadow--; renderer.shadowMap.needsUpdate = true; }
@@ -210,7 +214,9 @@ export function createWorld(canvas, labelLayer, on) {
       push();
     },
     focus(id, near, match) { state.focus = id; state.near = near || new Set(); state.match = match || null; cullAt = 0; push(); rig.touch(); },
-    me, island, galaxy,
+    me, island, galaxy, day,
+    /** How the person looks, and whether the light follows the clock. */
+    setLooks({ skin, hair, hoodie, light }) { me.body.setLooks({ skin, hair, hoodie }); day.mode = light; rig.touch(); wakeUntil = performance.now() + 2500; },
     /** Hands are full: reading a note or using the computer. */
     set busy(v) { busy = v; if (v) setHover(null); },
     get aim() { return state.hover; },

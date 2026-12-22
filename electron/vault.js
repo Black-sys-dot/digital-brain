@@ -5,6 +5,8 @@ import path from 'node:path';
 
 export const CATEGORIES = ['projects', 'research', 'ideas', 'conversations', 'reflections', 'knowledge'];
 const KEYS = ['title', 'category', 'tags', 'source', 'link', 'created'];
+/** Today where you are, not in London. */
+export const localDay = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const oneLine = (v) => String(v ?? '').replace(/\s+/g, ' ').trim();
 
 function unquote(raw) {
@@ -85,12 +87,12 @@ export function createVault(dir, trash = (f) => fs.rm(f)) {
     return notes.filter(Boolean);
   }
 
-  async function save(input) {
+  async function save(input, kept = {}) {
     const title = oneLine(input.title);
     if (!title) throw new Error('A note needs a title');
     let id = input.id;
-    let extra = {};
-    let created = new Date().toISOString().slice(0, 10);
+    let extra = kept.extra || {};
+    let created = kept.created || localDay();
     if (id) {
       const file = fileFor(id);
       if (await exists(file)) {
@@ -106,6 +108,8 @@ export function createVault(dir, trash = (f) => fs.rm(f)) {
         try { await fs.writeFile(fileFor(id), '', { flag: 'wx' }); break; } catch (err) { if (err.code !== 'EEXIST') throw err; }
       }
     }
+    if (kept.set) extra = { ...extra, ...kept.set };
+    if (typeof input.private === 'boolean' && (input.private || extra.private !== undefined)) extra = { ...extra, private: String(input.private) };
     const note = {
       id, title, extra, created,
       category: CATEGORIES.includes(input.category) ? input.category : 'knowledge',
@@ -114,10 +118,31 @@ export function createVault(dir, trash = (f) => fs.rm(f)) {
       link: oneLine(input.link),
       body: String(input.body || ''),
     };
-    const tmp = path.join(dir, `.${id}.${process.pid}.${++writes}.tmp`);
-    await fs.writeFile(tmp, formatNote(note));
-    await fs.rename(tmp, fileFor(id));
+    await put(id, formatNote(note));
     return note;
+  }
+  async function put(id, text) {
+    const tmp = path.join(dir, `.${id}.${process.pid}.${++writes}.tmp`);
+    await fs.writeFile(tmp, text);
+    await fs.rename(tmp, fileFor(id));
+  }
+
+  /** Marks a note private (or fine to share) by touching only that line, so the rest of the file stays as it was. */
+  async function setPrivate(id, on) {
+    const text = (await fs.readFile(fileFor(id), 'utf8')).replace(/^\uFEFF/, ''), line = `private: ${on ? 'true' : 'false'}`;
+    const m = text.match(/^---\r?\n([\s\S]*?)(\r?\n)?---(?:\r?\n|$)/);
+    if (!m) return put(id, `---\n${line}\n---\n\n${text}`);
+    const head = m[1].split(/\r?\n/).filter((l, i, all) => !/^private:/i.test(l) && !(/^\s*-\s/.test(l) && /^private:/i.test(all.slice(0, i).findLast((x) => !/^\s*-\s/.test(x)) || ''))).filter((l, i, all) => l || all.length > 1);
+    return put(id, `---\n${[...head, line].join('\n')}\n---\n${text.slice(m[0].length)}`);
+  }
+
+  /** Adds a line to today's page, starting the page if this is the first. */
+  async function today(text, now = new Date()) {
+    const words = String(text || '').trim(); if (!words) throw new Error('There is nothing to add');
+    const id = `daily-${localDay(now)}`, line = `- ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')} ${words.replace(/\s*\n\s*/g, ' ')}`;
+    try { await fs.writeFile(fileFor(id), formatNote({ title: `Daily ${localDay(now)}`, category: 'reflections', created: localDay(now), body: line }), { flag: 'wx' }); }
+    catch (err) { if (err.code !== 'EEXIST') throw err; await fs.appendFile(fileFor(id), `${line}\n`); }
+    return id;
   }
 
   // Adds to the end of the file itself, so nothing already in the note can be lost.
@@ -152,5 +177,5 @@ export function createVault(dir, trash = (f) => fs.rm(f)) {
     return samples.length;
   }
 
-  return { dir, list, save, append, remove, seed, clearSamples };
+  return { dir, list, setPrivate, today, save, append, remove, seed, clearSamples };
 }

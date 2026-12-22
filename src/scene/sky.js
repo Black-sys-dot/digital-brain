@@ -96,12 +96,12 @@ export function createStars(count = 3200) {
   g.setAttribute('seed', new THREE.Float32BufferAttribute(seed, 1));
   const m = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-    uniforms: { time: { value: 0 }, px: { value: 1 } },
+    uniforms: { time: { value: 0 }, px: { value: 1 }, dim: { value: 1 } },
     vertexShader: `attribute float seed; uniform float time, px; varying float vA; varying float vS;
       void main() { vS = fract(seed*17.); vA = (.25 + .75*pow(seed, 5.)) * (.75 + .25*sin(time*(.5+seed) + seed*90.));
       gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); gl_PointSize = px * (1. + 2.1*pow(seed, 9.)); }`,
-    fragmentShader: `varying float vA; varying float vS;
-      void main() { float r = length(gl_PointCoord-.5); gl_FragColor = vec4(mix(vec3(.65,.78,1.), vec3(1.,.86,.72), vS) * vA * smoothstep(.5,.1,r), 1.); }`,
+    fragmentShader: `uniform float dim; varying float vA; varying float vS;
+      void main() { float r = length(gl_PointCoord-.5); gl_FragColor = vec4(mix(vec3(.65,.78,1.), vec3(1.,.86,.72), vS) * vA * dim * smoothstep(.5,.1,r), 1.); }`,
   });
   return new THREE.Points(g, m);
 }
