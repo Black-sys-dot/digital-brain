@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'">
+  <title>Digital Brain</title>
+</head>
+<body>
+  <canvas id="stage" aria-label="3D map of your notes"></canvas>
+  <div id="labels" aria-hidden="true"></div>
+
+  <header id="bar">
+    <strong id="brand">Digital Brain</strong>
+    <div id="finder" role="search">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+      <input id="query" type="text" placeholder="Search your brain" aria-label="Search your brain" autocomplete="off" spellcheck="false">
+      <kbd>Ctrl K</kbd>
+      <ul id="results" role="listbox" hidden></ul>
+    </div>
+    <nav id="views" aria-label="View">
+      <button data-view="map" aria-pressed="true">Mind map</button>
+      <button data-view="island" aria-pressed="false">Island</button>
+      <button data-view="room" aria-pressed="false">Room</button>
+    </nav>
+    <button id="tour" class="quiet" title="Drift from note to note (T)" aria-pressed="false">Tour</button>
+    <button id="add" class="main" title="New note (N)">New note</button>
+  </header>
+
+  <aside id="panel" aria-label="Note" inert></aside>
+
+  <footer id="legend">
+    <div id="cats"></div>
+    <span class="hint"><kbd>W A S D</kbd> move <kbd>Q E</kbd> down, up <kbd>Drag</kbd> look</span>
+    <button id="agents" class="quiet" title="Let your AI agents use this brain">AI agents</button>
+    <button id="folder" class="quiet" title="Open the folder your notes are saved in">Notes folder</button>
+  </footer>
+
+  <div id="toast" role="status" aria-live="polite"></div>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

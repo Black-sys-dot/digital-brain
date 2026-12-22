@@ -1,0 +1,17 @@
+node_modules/
+dist/
+release/
+dist-cli/
+
+# Never public
+*.mp4
+*.mov
+.env*
+*.pem
+*.key
+*.log
+.npmrc
+credentials*
+.claude/
+.trash/
+.show.json
