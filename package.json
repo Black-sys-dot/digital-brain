@@ -1,7 +1,7 @@
 {
   "name": "digital-brain",
   "productName": "Digital Brain",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "A 3D second brain: your notes as a galaxy you can fly through.",
   "private": true,
   "type": "module",

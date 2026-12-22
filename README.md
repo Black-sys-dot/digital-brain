@@ -8,7 +8,7 @@ A desktop app that shows your notes as a galaxy inside a glowing brain, with a f
 npm start
 ```
 
-Or open `release/Digital Brain-0.3.0.AppImage`, which needs nothing installed. Rebuild it with `npm run dist`.
+Or open `release/Digital Brain-0.3.1.AppImage`, which needs nothing installed. Rebuild it with `npm run dist`.
 
 ## Your notes
 

@@ -215,7 +215,7 @@ export function createGalaxy() {
     return n.hub ? 0.85 : 1;
   };
 
-  function update(dt, px, eye, clearance) {
+  function update(dt, px, eye, clearance, onFoot) {
     time += dt; shared.time.value = time; shared.px.value = px;
     if (!list.length) return;
     if (moving > 0) {
@@ -225,14 +225,16 @@ export function createGalaxy() {
       placeLinks();
     }
     const fade = damp(6, dt);
+    const dim = onFoot ? THREE.MathUtils.clamp((70 / list.length) ** 0.8, 0.16, 1) : 1; // hundreds of planets up close would drown the room in light
     list.forEach((n, i) => {
       if (n.delay > 0) n.delay -= dt;
       else {
         const big = n.id === focus.id ? 1.25 : n.id === focus.hover ? 1.18 : 1;
         n.scale += (big - n.scale) * damp(5, dt);
-        n.glow += (levelOf(n) - n.glow) * fade;
+        n.glow += (levelOf(n) * dim - n.glow) * fade;
       }
-      // In the island and room views, planets between you and the house step aside.
+      // In the island view, planets between you and the house step aside. On foot they keep their size:
+      // the layout already keeps them clear of the island, and shrinking as you walk closer looks wrong.
       const open = clearance ? THREE.MathUtils.smoothstep(n.pos.distanceTo(eye), clearance, clearance + 14) : 1;
       n.clear += (open - n.clear) * damp(7, dt);
       n.shown = n.scale * n.clear;

@@ -164,7 +164,7 @@ export function createWorld(canvas, labelLayer, on) {
     form.value += (1 - form.value) * (1 - Math.exp(-dt * 1.5));
     const wantLevel = (state.view === 'map' ? THREE.MathUtils.clamp((dist - 60) / 150, 0.22, 1) : 0.16) * (state.focus || state.match ? 0.55 : 1);
     brain.material.uniforms.level.value += (wantLevel - brain.material.uniforms.level.value) * (1 - Math.exp(-dt * 3));
-    galaxy.update(dt, px, camera.position, state.view === 'island' ? 40 : indoors() ? 24 : 0); island.update(dt, t, px, camera);
+    galaxy.update(dt, px, camera.position, state.view === 'island' ? 40 : 0, indoors()); island.update(dt, t, px, camera);
     if (bakeShadow > 0) { bakeShadow--; renderer.shadowMap.needsUpdate = true; }
     composer.render(dt);
     project();
@@ -210,7 +210,7 @@ export function createWorld(canvas, labelLayer, on) {
       push();
     },
     focus(id, near, match) { state.focus = id; state.near = near || new Set(); state.match = match || null; cullAt = 0; push(); rig.touch(); },
-    me, island,
+    me, island, galaxy,
     /** Hands are full: reading a note or using the computer. */
     set busy(v) { busy = v; if (v) setHover(null); },
     get aim() { return state.hover; },
